@@ -1,0 +1,82 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="referrer" content="no-referrer">
+<meta name="robots" content="noindex,nofollow">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; connect-src https://raw.githubusercontent.com https://api.github.com https://*.trycloudflare.com; base-uri 'none'; form-action 'none'">
+<title>Skybreak · Game night</title>
+<style>
+*{box-sizing:border-box}body{margin:0;min-height:100vh;min-height:100svh;display:grid;place-items:center;padding:22px;background:radial-gradient(ellipse at 80% 10%,#19415b,transparent 52%),radial-gradient(ellipse at 15% 95%,#312546,transparent 55%),#080e22;color:#f5f8ff;font:16px/1.5 'Segoe UI',system-ui,sans-serif}
+main{width:min(100%,430px);background:#0e192fea;box-shadow:0 20px 60px #04071966;border:1px solid #435371;border-top:3px solid #78deed;border-radius:9px 9px 20px 20px;padding:clamp(22px,6vw,36px)}
+header{display:flex;align-items:center;gap:10px;font:italic 900 22px/1 'Arial Black','Segoe UI',sans-serif;letter-spacing:-.04em}span{font:700 12px/1 'Segoe UI',sans-serif;letter-spacing:.13em;color:#ffcf78}
+h1{font-size:27px;line-height:1.2;margin:28px 0 12px;letter-spacing:-.03em}p{color:#c1cfe9;margin:0}
+button{font:700 15px/1.4 'Segoe UI',system-ui,sans-serif;border-radius:8px;background:linear-gradient(115deg,#ffe692,#ffbc55);color:#241704;width:100%;padding:13px;border:0;cursor:pointer;margin-top:24px}button:focus-visible{outline:3px solid #87e6ef;outline-offset:4px}
+</style>
+<main>
+<header><svg width="36" height="32" viewBox="0 0 36 32" aria-hidden="true"><path fill="#ffcd6e" d="M18 1l5 6-5 7-5-7zM0 4l11 5 6 19-5-5-2-6-3-2 4 1-1-4-5-2zM36 4l-11 5-6 19 5-5 2-6 3-2-4 1 1-4 5-2z"/></svg>SKYBREAK <span>ARENA</span></header>
+<div role="status"><h1 id="title">Finding your game…</h1><p id="detail">Keep this tab open. You'll go straight to Skybreak when the host is ready.</p></div>
+<button hidden id="retry">Check again</button>
+<noscript>Enable JavaScript to open your invite.</noscript>
+</main>
+<script>
+// Only the game address and its validity window are in this encrypted pointer.
+// The invite code stays in the browser fragment. The game handles sign-in.
+const repo = 'ACAI2026/skybreak-join';
+const retry = document.querySelector('#retry');
+const params = new URLSearchParams(location.hash.slice(1));
+const join = params.get('join'), room = params.get('room');
+const show = (title,body) => {
+  document.querySelector('#title').textContent = title;
+  document.querySelector('#detail').textContent = body;
+};
+const decode = text => Uint8Array.from(atob(text.replace(/-/g,'+').replace(/_/g,'/')), c=>c.charCodeAt(0));
+const request = (url,mode='cors') => fetch(url,{
+  mode, cache:'no-store', credentials:'omit', referrerPolicy:'no-referrer',
+  redirect:'error', signal:AbortSignal.timeout(7000)
+});
+async function pointer() {
+  try {
+    const response = await request('https://raw.githubusercontent.com/'+repo+'/live/session.json?t='+Date.now());
+    if(response.ok) return await response.json();
+  } catch {}
+  const response = await request('https://api.github.com/repos/'+repo+'/contents/session.json?ref=live');
+  if(!response.ok) throw Error();
+  return JSON.parse(atob((await response.json()).content));
+}
+let timer, attempts=0;
+async function connect(){
+  clearTimeout(timer);
+  retry.hidden=true;
+  if(!join || !/^[A-Za-z0-9_-]{22}$/.test(join)){
+    show('Open the full invite','Ask your host for the complete Skybreak link, including the part that starts with #join=.');
+    return;
+  }
+  try {
+    const {iv,box}=await pointer();
+    const key=await crypto.subtle.importKey('raw',decode(join),'AES-GCM',false,['decrypt']);
+    const plain=await crypto.subtle.decrypt({name:'AES-GCM',iv:decode(iv)},key,decode(box));
+    const data=JSON.parse(new TextDecoder().decode(plain));
+    if(!Number.isSafeInteger(data.until) || data.until<=Date.now()){
+      show('Game night is closed','Use this same invite when your host starts the next game night.');
+      retry.hidden=false;
+      return;
+    }
+    if(!/^https:\/\/[a-z0-9-]+\.trycloudflare\.com$/.test(data.origin)) throw Error();
+    // The first session predates the cross-origin health check.
+    const health=await request(data.origin+'/health',data.legacy?'no-cors':'cors');
+    if(!data.legacy && (!health.ok || await health.text()!=='ok')) throw Error();
+    if(data.until<=Date.now()) throw Error();
+    const suffix = room && /^[A-Z]{4}$/.test(room) ? '#room='+room : '';
+    location.replace(data.origin+'/'+suffix);
+  } catch {
+    show('Waiting for the host','If the host is restarting, leave this tab open. Skybreak will check again automatically.');
+    retry.hidden=false;
+    timer=setTimeout(connect,Math.min(60000,5000 * ++attempts));
+  }
+}
+retry.onclick=()=>{show('Checking again…','Looking for the game server.');connect();};
+addEventListener('hashchange',()=>location.reload());
+connect();
+</script>
+</html>
