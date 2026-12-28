@@ -33,16 +33,18 @@ const show = (title,body) => {
 const decode = text => Uint8Array.from(atob(text.replace(/-/g,'+').replace(/_/g,'/')), c=>c.charCodeAt(0));
 const request = (url,mode='cors') => fetch(url,{
   mode, cache:'no-store', credentials:'omit', referrerPolicy:'no-referrer',
-  redirect:'error', signal:AbortSignal.timeout(7000)
+  redirect:mode==='no-cors'?'follow':'error', signal:AbortSignal.timeout(7000)
 });
 async function pointer() {
+  // Read the live branch directly. The raw CDN can keep the old destination
+  // for several minutes after a restart, even with a fresh query string.
   try {
-    const response = await request('https://raw.githubusercontent.com/'+repo+'/live/session.json?t='+Date.now());
-    if(response.ok) return await response.json();
+    const response = await request('https://api.github.com/repos/'+repo+'/contents/session.json?ref=live&t='+Date.now());
+    if(response.ok) return JSON.parse(atob((await response.json()).content));
   } catch {}
-  const response = await request('https://api.github.com/repos/'+repo+'/contents/session.json?ref=live');
+  const response = await request('https://raw.githubusercontent.com/'+repo+'/live/session.json');
   if(!response.ok) throw Error();
-  return JSON.parse(atob((await response.json()).content));
+  return await response.json();
 }
 let timer, attempts=0;
 async function connect(){
@@ -72,7 +74,7 @@ async function connect(){
   } catch {
     show('Waiting for the host','If the host is restarting, leave this tab open. Skybreak will check again automatically.');
     retry.hidden=false;
-    timer=setTimeout(connect,Math.min(60000,5000 * ++attempts));
+    timer=setTimeout(connect,Math.min(90000,7000 * ++attempts));
   }
 }
 retry.onclick=()=>{show('Checking again…','Looking for the game server.');connect();};
